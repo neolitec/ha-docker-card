@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { ICONS } from "./core.js";
 import { bytesOf, countText, esc, fmtBytes, fmtBytesPair, fmtPct, num, stateClass, svgIcon } from "./helpers.js";
+import { MT_PREFIX } from "./maintenant.js";
 import { findEnv, listEnvs } from "./registry-based-resolution.js";
 import { BASE_STYLE, DIALOG_STYLE, DockerBase, HIST_REFRESH, HIST_WAIT, HIST_WINDOW, MOTION_STYLE, rangeText, spark } from "./shared-styles.js";
 
@@ -216,7 +217,9 @@ export class DockerCard extends DockerBase {
   // 24 h usage points of the host CPU and memory sensors, { [id]: [{ t, v }] } (nothing yet at first).
   _usageHist(env) {
     const { cpuId, memId } = this._usageIds(env);
-    return { cpuId, memId, hist: this._history([cpuId, memId, ...this._ctCpuIds(env)].filter(Boolean)) };
+    // Maintenant's virtual entities have no statistics (and would fail the whole query).
+    const ids = [cpuId, memId, ...this._ctCpuIds(env)].filter((id) => id && !id.startsWith(MT_PREFIX));
+    return { cpuId, memId, hist: this._history(ids) };
   }
 
   // The containers' CPU sensors whose 24 h curve is drawn behind their row: only while the containers list is open,

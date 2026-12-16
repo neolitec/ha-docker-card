@@ -127,3 +127,62 @@ test("a click on a Maintenant item opens its sensor", () => {
   assert.equal(mtSource(`${MT_PREFIX}sensor.docker_containers|ct|a`), "sensor.docker_containers");
   assert.equal(mtSource("sensor.other"), "sensor.other");
 });
+
+// GET /api/v1/resources/summary and GET /api/v1/resources/top, as RESTful sensors.
+const resources = () => ({
+  "sensor.docker_cpu": {
+    entity_id: "sensor.docker_cpu",
+    state: "12.5",
+    last_updated: "r1",
+    attributes: { unit_of_measurement: "%", cpu_count: 8, total_cpu_percent: 12.5, total_mem_percent: 25, total_mem_used: 4 * 1073741824, total_mem_limit: 16 * 1073741824 },
+  },
+  "sensor.docker_top_cpu": {
+    entity_id: "sensor.docker_top_cpu",
+    state: "2",
+    last_updated: "c1",
+    attributes: { metric: "cpu", period: "1h", consumers: [{ container_id: "a", container_name: "nginx", value: 3.5, percent: 3.5, rank: 1 }, { container_id: "c", container_name: "postgres", value: 1, percent: 1, rank: 2 }] },
+  },
+  "sensor.docker_top_memory": {
+    entity_id: "sensor.docker_top_memory",
+    state: "1",
+    last_updated: "m1",
+    attributes: { metric: "memory", period: "1h", consumers: [{ container_id: "c", container_name: "postgres", value: 536870912, percent: 3.1, rank: 1 }] },
+  },
+});
+
+test("resources and top sensors give the host CPU, cores and memory, and each container's usage", () => {
+  const h = hass(states(resources()));
+  const el = card(h);
+  const env = resolve(h).envs[0];
+  assert.equal(env.entities.cpu_usage, "sensor.docker_cpu");
+  const host = el._host(env);
+  assert.equal(host.cpu, 12.5);
+  assert.equal(host.cores, 8);
+  assert.equal(host.mem, 25);
+  assert.equal(host.used, 4 * 1073741824);
+  assert.equal(host.total, 16 * 1073741824);
+  const byName = Object.fromEntries(env.containers.map((c) => [c.name, c.entities]));
+  same(el._ctUsage(byName.postgres), { cpu: 1, mem: 536870912 });
+  // Outside the top 20: unknown, not 0.
+  same(el._ctUsage(byName.php), { cpu: null, mem: null });
+});
+
+test("the 24 h history asks only for real entities", () => {
+  const calls = [];
+  const callWS = (msg) => {
+    calls.push(msg);
+    return Promise.resolve({});
+  };
+  const h = { ...hass(states(resources())), callWS };
+  const el = card(h, { show_containers: true, expand_containers: true });
+  el._usageHist(resolve(h).envs[0]);
+  assert.equal(calls.length, 1);
+  same(calls[0].statistic_ids, ["sensor.docker_cpu"]);
+});
+
+test("without resources sensors the gauges stay empty, as before", () => {
+  const h = hass();
+  const env = resolve(h).envs[0];
+  assert.equal(env.entities.cpu_usage, undefined);
+  assert.equal(card(h)._host(env).cpu, null);
+});

@@ -61,7 +61,7 @@ Entities are **discovered automatically**, you don't have to pick them one by on
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/logo.png" alt="" width="16"> [Dockhand](https://github.com/raetha/ha-dockhand) (Marketplace) | Everything: CPU, memory and containers gauges, Docker version, stacks with Git badge, sync errors and updates, images, volumes, networks, containers, start / stop and restart |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/monitor_docker.png" alt="" width="16"> [Monitor Docker](https://github.com/ualex73/monitor_docker) (Marketplace, YAML) | CPU, memory and containers gauges, Docker version, OS and architecture, images, containers with start / stop and restart; no stacks, volumes, networks nor image updates. Details in [Monitor Docker](#monitor-docker) |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/portainer.svg" alt="" height="16"> [Portainer](https://www.home-assistant.io/integrations/portainer/) (built in, 2025.10 and later) | Status, Docker version, OS and architecture, CPU, memory and containers gauges, images and updates, stacks and containers with start / stop and restart. Details in [Portainer](#portainer) |
-| [Maintenant](https://github.com/kolapsis/maintenant) (built-in [RESTful](https://www.home-assistant.io/integrations/rest/) sensors, YAML) | Status, containers gauge, stacks (Maintenant's groups) and containers with state, health and image, image updates; read-only: no CPU / memory, no start / stop, restart nor install. Details in [Maintenant](#maintenant) |
+| [Maintenant](https://github.com/kolapsis/maintenant) (built-in [RESTful](https://www.home-assistant.io/integrations/rest/) sensors, YAML) | Status, CPU (with its cores), memory and containers gauges, stacks (Maintenant's groups), containers with state, health, image, CPU and memory, image updates; read-only: no start / stop, restart nor install. Details in [Maintenant](#maintenant) |
 
 Several environments, instances and endpoints are supported, and the sources can be mixed: each one shows in the editor's environment list.
 
@@ -253,7 +253,7 @@ Portainer has no host usage sensor: enable the **Total CPU** sensor of the endpo
 
 ## Maintenant
 
-[Maintenant](https://github.com/kolapsis/maintenant) has no Home Assistant integration: its REST API is read by Home Assistant's built-in [RESTful](https://www.home-assistant.io/integrations/rest/) integration, whose sensors keep the API's JSON in their attributes. A sensor holding the containers list (`groups`) is a Docker environment, its groups the stacks; a second sensor, optional, adds the image updates. Maintenant only observes containers: the cards show no CPU / memory usage and no start / stop, restart or install buttons.
+[Maintenant](https://github.com/kolapsis/maintenant) has no Home Assistant integration: its REST API is read by Home Assistant's built-in [RESTful](https://www.home-assistant.io/integrations/rest/) integration, whose sensors keep the API's JSON in their attributes. A sensor holding the containers list (`groups`) is a Docker environment, its groups the stacks; optional sensors add the image updates, the host's CPU and memory, and each container's CPU and memory. Maintenant only observes containers: the cards show no start / stop, restart or install buttons.
 
 ```yaml
 # configuration.yaml (a first `rest:` block needs a restart, later changes a reload)
@@ -272,6 +272,31 @@ rest:
         unique_id: docker_host_maintenant_updates
         value_template: "{{ value_json.updates | count }}"
         json_attributes: [updates]
+  # Host CPU (with its cores) and memory gauges; the CPU's 24 h curve needs the state_class.
+  - resource: http://maintenant.local:8080/api/v1/resources/summary
+    scan_interval: 60
+    sensor:
+      - name: Docker host CPU
+        unique_id: docker_host_maintenant_cpu
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.total_cpu_percent | round(2) }}"
+        json_attributes: [cpu_count, total_mem_percent, total_mem_used, total_mem_limit]
+  # Each container's CPU and memory (Maintenant's top consumers: a 1-hour average, the 20 highest).
+  - resource: "http://maintenant.local:8080/api/v1/resources/top?metric=cpu&period=1h&limit=20"
+    scan_interval: 300
+    sensor:
+      - name: Docker host top CPU
+        unique_id: docker_host_maintenant_top_cpu
+        value_template: "{{ value_json.consumers | count }}"
+        json_attributes: [metric, consumers]
+  - resource: "http://maintenant.local:8080/api/v1/resources/top?metric=memory&period=1h&limit=20"
+    scan_interval: 300
+    sensor:
+      - name: Docker host top memory
+        unique_id: docker_host_maintenant_top_memory
+        value_template: "{{ value_json.consumers | count }}"
+        json_attributes: [metric, consumers]
 ```
 
 ```yaml
@@ -280,7 +305,7 @@ environment: maintenant.docker_host_containers
 show_containers: true
 ```
 
-The environment id is `maintenant.` followed by the containers sensor's object id; its name is the sensor's friendly name (or `title`). The updates sensor is matched to the environment whose containers it lists. A click on a stack or a container opens the containers sensor.
+The environment id is `maintenant.` followed by the containers sensor's object id; its name is the sensor's friendly name (or `title`). The updates and top sensors are matched to the environment whose containers they list, the resources sensor to the only environment (else the one whose entity id it shares most with). Containers outside Maintenant's top 20 show no CPU or memory. A click on a stack or a container opens the containers sensor.
 
 ## Screenshots
 
