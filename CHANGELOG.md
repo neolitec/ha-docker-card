@@ -3,15 +3,15 @@
 ## 3.10.0 - 2026-12-16
 
 ### Features
-- Maintenant source: a RESTful sensor that keeps Maintenant's `GET /api/v1/containers` JSON in its attributes
-  (`json_attributes: [total, groups]`) is a Docker environment, its groups the stacks and its containers the
-  containers (state, health, image), with optional sensors for the image updates (`GET /api/v1/updates`), the
-  host's CPU, cores and memory (`GET /api/v1/resources/summary`) and each container's CPU and memory
-  (`GET /api/v1/resources/top`). Read-only: Maintenant only observes, so no start, stop, restart or install buttons.
-- Maintenant: stacks counter, a stack's update badge (one of its containers has an update), the memory gauge's
-  24 h curve from an optional memory sensor, and since when each container is in its state.
-- A container state that carries its date (`since` attribute) shows it ("Running · 3 days ago"), worded by
-  `Intl.RelativeTimeFormat` in the card's language.
+- Maintenant source: RESTful sensors keeping Maintenant's API JSON in their attributes. A containers sensor
+  (`GET /api/v1/containers`, keeping `groups`) is a Docker environment, its groups the stacks (counter, state,
+  updates) and its containers the containers (state, health, image). Optional sensors add the image updates
+  (`GET /api/v1/updates`), the host's CPU, cores and memory with their 24 h curves (`GET /api/v1/resources/summary`)
+  and each container's CPU and memory (`GET /api/v1/resources/top`). Read-only: Maintenant only observes, so no
+  start, stop, restart or install buttons.
+- A container state that carries its date (`since` attribute) shows it ("Running · 3 days ago", full card), worded
+  by `Intl.RelativeTimeFormat` in the card's language and refreshed every minute.
+- `completed` container state (a clean one-shot exit): shown as such, not as a problem.
 
 ## 3.9.11 - 2026-12-12
 

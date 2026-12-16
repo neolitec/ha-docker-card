@@ -421,6 +421,8 @@ export class DockerBase extends HTMLElement {
     window.removeEventListener("pointerup", this._onPressEnd, true);
     window.removeEventListener("pointercancel", this._onPressEnd, true);
     this._outside?.off();
+    if (this._tick) clearTimeout(this._tick);
+    this._tick = null;
     window.removeEventListener("keydown", this._onKey);
     // Left (another dashboard view, a conditional card hidden): back to the defaults, so that the card does not come
     // back unfolded or with its popup open.
@@ -463,8 +465,8 @@ export class DockerBase extends HTMLElement {
     return id.startsWith(MT_PREFIX) ? maintenantState(this._hass.states, id) : this._hass.states[id];
   }
 
-  // What the render depends on: registries, language and the states of the environment, its stacks
-  // and its containers.
+  // What the render depends on: registries, language, the states of the environment, its stacks and its
+  // containers, and the environment's key when it has one (sources with virtual entities, e.g. Maintenant).
   _signature() {
     const h = this._hass;
     const sig = [h.entities, h.devices, h.language, h.locale?.language, !!h.themes?.darkMode];
@@ -484,6 +486,9 @@ export class DockerBase extends HTMLElement {
     }
     this._dirty = false;
     this._sig = sig ?? this._signature();
+    // Set by the render when it shows a relative date ("3 days ago"): drawn again a minute later, as nothing else
+    // renders the card while its states do not change.
+    this._needsTick = false;
     let html = this._render();
     if (this._confirm)
       html = html.replace(/<ha-card>([\s\S]*)<\/ha-card>\s*$/, (_, inner) => `<ha-card class="dialog-open">${inner}${this._confirmHtml()}</ha-card>`);
@@ -492,6 +497,14 @@ export class DockerBase extends HTMLElement {
       morph(this.shadowRoot, html);
     }
     this._fitPill();
+    if (this._needsTick && !this._tick && this.isConnected !== false) {
+      this._tick = setTimeout(() => {
+        this._tick = null;
+        this._update();
+      }, 60000);
+      // Node (tests): the timer does not keep the process alive.
+      this._tick?.unref?.();
+    }
   }
 
   // The status pill goes on the title row, right after the title, only when the whole title and the pill's whole

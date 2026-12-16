@@ -120,24 +120,31 @@ export const bytesOf = (s) => {
   return v === null || !k ? null : v * k;
 };
 
-// "3 days ago" in the card's language (Intl: no translation to keep), from an ISO date: the largest unit that fits.
+// "3 days ago" in the card's language (Intl: no translation to keep), from an ISO date: the largest unit whose
+// rounded count is at least 1 ("1 hour ago", not "60 minutes ago"). Nothing for an invalid date, Go's zero date
+// (before 1971) or a date over a minute ahead; a smaller clock skew reads "now".
 export const _relFormats = new Map();
+export const REL_UNITS = [
+  ["year", 31536000],
+  ["month", 2592000],
+  ["week", 604800],
+  ["day", 86400],
+  ["hour", 3600],
+  ["minute", 60],
+  ["second", 1],
+];
 export const relTime = (iso, locale, now = Date.now()) => {
-  const t = Date.parse(iso || "");
-  if (!Number.isFinite(t)) return null;
-  const sec = Math.round((t - now) / 1000);
-  const units = [
-    ["year", 31536000],
-    ["month", 2592000],
-    ["week", 604800],
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-  ];
-  const [unit, size] = units.find(([, n]) => Math.abs(sec) >= n) ?? ["second", 1];
+  const t = typeof iso === "string" ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(t) || t < Date.UTC(1971, 0, 1) || t > now + 60000) return null;
+  const sec = Math.min(0, Math.round((t - now) / 1000));
+  const [unit, size] = REL_UNITS.find(([, n]) => Math.round(-sec / n) >= 1) ?? ["second", 1];
   let f = _relFormats.get(locale);
   if (!f) {
-    f = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    try {
+      f = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    } catch (_e) {
+      f = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+    }
     _relFormats.set(locale, f);
   }
   return f.format(Math.round(sec / size), unit);
@@ -202,6 +209,8 @@ export const stateClass = (state) => {
     case "running":
     case "healthy":
     case "synced":
+    // Maintenant: a clean exit (code 0), the expected end of a one-shot container.
+    case "completed":
       return "ok";
     case "partial":
     case "paused":

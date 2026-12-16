@@ -2,7 +2,7 @@
 // Registry-based resolution
 // ---------------------------------------------------------------------------
 import { SOURCES } from "./core.js";
-import { resolveMaintenant } from "./maintenant.js";
+import { maintenantStub, resolveMaintenant } from "./maintenant.js";
 
 export const _cache = new WeakMap();
 export const _mdCache = new WeakMap();
@@ -11,7 +11,9 @@ export let _mdIds = null;
 
 /**
  * Model shared by every source:
- * { envs: [{ id, name, source, entities, stacks: [...], containers: [...] }] }
+ * { envs: [{ id, name, source, entities, stacks: [...], containers: [...], key? }] }
+ * key: for a source whose entities are not all in hass.states (Maintenant's virtual ids), a value that changes
+ * whenever what they read does; the render signature includes it.
  * Dockhand and Portainer environments come from the registries, Monitor Docker instances and Maintenant
  * environments (RESTful sensors, see maintenant.js) from the states.
  */
@@ -238,8 +240,11 @@ export const listEnvs = (hass) => {
 export const findEnv = (hass, config) => {
   const m = resolve(hass);
   if (!m) return { error: "no_registry" };
+  const env = config.environment && m.envs.find((e) => e.id === config.environment || e.name === config.environment);
+  if (env) return { env };
+  // A Maintenant environment whose sensor has been unavailable since the page loaded: shown unavailable.
+  const stub = String(config.environment ?? "").startsWith("maintenant.") && maintenantStub(hass.states || {}, config.environment);
+  if (stub) return { env: stub };
   if (!m.envs.length) return { error: "no_env" };
-  if (!config.environment) return { env: m.envs[0] };
-  const env = m.envs.find((e) => e.id === config.environment || e.name === config.environment);
-  return env ? { env } : { error: "unknown_env" };
+  return config.environment ? { error: "unknown_env" } : { env: m.envs[0] };
 };

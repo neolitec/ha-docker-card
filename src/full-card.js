@@ -217,7 +217,7 @@ export class DockerCard extends DockerBase {
   // 24 h usage points of the host CPU and memory sensors, { [id]: [{ t, v }] } (nothing yet at first).
   _usageHist(env) {
     const { cpuId, memId } = this._usageIds(env);
-    // Maintenant's virtual entities have no statistics (and would fail the whole query).
+    // Maintenant's virtual ids have no statistics: left out of the query (so Maintenant containers get no CPU curve).
     const ids = [cpuId, memId, ...this._ctCpuIds(env)].filter((id) => id && !id.startsWith(MT_PREFIX));
     return { cpuId, memId, hist: this._history(ids) };
   }
@@ -413,8 +413,9 @@ export class DockerCard extends DockerBase {
       const problem = this._containerProblem(ct);
       // Dockhand and Monitor Docker "allinone": attributes of the state sensor; Monitor Docker: own sensors.
       const known = (s) => (s && s.state !== "unknown" && s.state !== "unavailable" ? s.state : null);
-      // A state with its date (Maintenant): "Running · 3 days ago".
+      // A state with its date (Maintenant): "Running · 3 days ago", worded again every minute (_needsTick).
       const since = state?.attributes?.since ? relTime(state.attributes.since, this._loc()) : null;
+      if (since) this._needsTick = true;
       const status =
         state?.attributes?.status || known(this._s(e._status)) || (state ? [this._stateLabel(state.state), since].filter(Boolean).join(" · ") : "");
       const image = state?.attributes?.image || known(this._s(e._image));
