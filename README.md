@@ -61,6 +61,7 @@ Entities are **discovered automatically**, you don't have to pick them one by on
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/logo.png" alt="" width="16"> [Dockhand](https://github.com/raetha/ha-dockhand) (Marketplace) | Everything: CPU, memory and containers gauges, Docker version, stacks with Git badge, sync errors and updates, images, volumes, networks, containers, start / stop and restart |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/monitor_docker.png" alt="" width="16"> [Monitor Docker](https://github.com/ualex73/monitor_docker) (Marketplace, YAML) | CPU, memory and containers gauges, Docker version, OS and architecture, images, containers with start / stop and restart; no stacks, volumes, networks nor image updates. Details in [Monitor Docker](#monitor-docker) |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/portainer.svg" alt="" height="16"> [Portainer](https://www.home-assistant.io/integrations/portainer/) (built in, 2025.10 and later) | Status, Docker version, OS and architecture, CPU, memory and containers gauges, images and updates, stacks and containers with start / stop and restart. Details in [Portainer](#portainer) |
+| [Maintenant](https://github.com/kolapsis/maintenant) (built-in [RESTful](https://www.home-assistant.io/integrations/rest/) sensors, YAML) | Status, containers gauge, stacks (Maintenant's groups) and containers with state, health and image, image updates; read-only: no CPU / memory, no start / stop, restart nor install. Details in [Maintenant](#maintenant) |
 
 Several environments, instances and endpoints are supported, and the sources can be mixed: each one shows in the editor's environment list.
 
@@ -70,7 +71,8 @@ Home Assistant 2024.8 or later, and one of:
 
 - the [Dockhand integration](https://github.com/raetha/ha-dockhand) (available in the Marketplace), installed and configured;
 - the [Monitor Docker integration](https://github.com/ualex73/monitor_docker) (available in the Marketplace), configured in YAML — see [Monitor Docker](#monitor-docker) below;
-- the [Portainer integration](https://www.home-assistant.io/integrations/portainer/) (built into Home Assistant 2025.10 and later) — see [Portainer](#portainer) below.
+- the [Portainer integration](https://www.home-assistant.io/integrations/portainer/) (built into Home Assistant 2025.10 and later) — see [Portainer](#portainer) below;
+- a [Maintenant](https://github.com/kolapsis/maintenant) server read through [RESTful](https://www.home-assistant.io/integrations/rest/) sensors — see [Maintenant](#maintenant) below.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -248,6 +250,37 @@ Portainer has no host usage sensor: enable the **Total CPU** sensor of the endpo
 |---|---|
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/screenshots/card-portainer.png" alt="card with Portainer" width="348"> | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/screenshots/card-portainer-dark.png" alt="card with Portainer dark" width="348"> |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/screenshots/mini-card-portainer.png" alt="mini card with Portainer" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/screenshots/mini-card-portainer-dark.png" alt="mini card with Portainer dark" width="400"> |
+
+## Maintenant
+
+[Maintenant](https://github.com/kolapsis/maintenant) has no Home Assistant integration: its REST API is read by Home Assistant's built-in [RESTful](https://www.home-assistant.io/integrations/rest/) integration, whose sensors keep the API's JSON in their attributes. A sensor holding the containers list (`groups`) is a Docker environment, its groups the stacks; a second sensor, optional, adds the image updates. Maintenant only observes containers: the cards show no CPU / memory usage and no start / stop, restart or install buttons.
+
+```yaml
+# configuration.yaml (a first `rest:` block needs a restart, later changes a reload)
+rest:
+  - resource: http://maintenant.local:8080/api/v1/containers
+    scan_interval: 60
+    sensor:
+      - name: Docker host containers
+        unique_id: docker_host_maintenant_containers
+        value_template: "{{ value_json.total }}"
+        json_attributes: [total, groups]
+  - resource: http://maintenant.local:8080/api/v1/updates
+    scan_interval: 900
+    sensor:
+      - name: Docker host image updates
+        unique_id: docker_host_maintenant_updates
+        value_template: "{{ value_json.updates | count }}"
+        json_attributes: [updates]
+```
+
+```yaml
+type: custom:docker-card
+environment: maintenant.docker_host_containers
+show_containers: true
+```
+
+The environment id is `maintenant.` followed by the containers sensor's object id; its name is the sensor's friendly name (or `title`). The updates sensor is matched to the environment whose containers it lists. A click on a stack or a container opens the containers sensor.
 
 ## Screenshots
 

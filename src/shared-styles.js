@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { ICONS, SOURCES } from "./core.js";
 import { bytesOf, esc, fmtLang, fmtPct, level, morph, normalizeConfig, num, sameSig, svgIcon, t, thresholds, tn } from "./helpers.js";
+import { MT_PREFIX, maintenantState, mtSource } from "./maintenant.js";
 import { findEnv } from "./registry-based-resolution.js";
 
 export const BASE_STYLE = `
@@ -456,8 +457,10 @@ export class DockerBase extends HTMLElement {
     return level(v, ...thresholds(this._config, metric));
   }
 
+  // Maintenant's containers and stacks have no entity of their own: their virtual ids are read from its sensors.
   _s(id) {
-    return id ? this._hass.states[id] : undefined;
+    if (!id) return undefined;
+    return id.startsWith(MT_PREFIX) ? maintenantState(this._hass.states, id) : this._hass.states[id];
   }
 
   // What the render depends on: registries, language and the states of the environment, its stacks
@@ -607,7 +610,8 @@ export class DockerBase extends HTMLElement {
           { action, entity }
         );
     } else if (entity) {
-      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: entity }, bubbles: true, composed: true }));
+      // A Maintenant item opens its sensor's dialog.
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: mtSource(entity) }, bubbles: true, composed: true }));
     }
   }
 

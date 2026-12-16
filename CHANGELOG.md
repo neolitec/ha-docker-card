@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.0 - 2026-12-16
+
+### Features
+- Maintenant source: a RESTful sensor that keeps Maintenant's `GET /api/v1/containers` JSON in its attributes
+  (`json_attributes: [total, groups]`) is a Docker environment, its groups the stacks and its containers the
+  containers (state, health, image), with image updates from an optional `GET /api/v1/updates` sensor.
+  Read-only: Maintenant only observes, so no start, stop, restart or install buttons.
+
 ## 3.9.11 - 2026-12-12
 
 ### Fixes

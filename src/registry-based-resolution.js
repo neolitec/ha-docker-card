@@ -2,6 +2,7 @@
 // Registry-based resolution
 // ---------------------------------------------------------------------------
 import { SOURCES } from "./core.js";
+import { resolveMaintenant } from "./maintenant.js";
 
 export const _cache = new WeakMap();
 export const _mdCache = new WeakMap();
@@ -11,7 +12,8 @@ export let _mdIds = null;
 /**
  * Model shared by every source:
  * { envs: [{ id, name, source, entities, stacks: [...], containers: [...] }] }
- * Dockhand and Portainer environments come from the registries, Monitor Docker instances from the states.
+ * Dockhand and Portainer environments come from the registries, Monitor Docker instances and Maintenant
+ * environments (RESTful sensors, see maintenant.js) from the states.
  */
 export const resolve = (hass) => {
   const registry = resolveRegistry(hass);
@@ -21,7 +23,9 @@ export const resolve = (hass) => {
   const md = monitorDockerEnvs(hass.states, hass.entities);
   if (md.envs.length && md.registry !== registry) md.model = { envs: [...registry.envs, ...md.envs] };
   md.registry = registry;
-  const model = md.envs.length ? md.model : registry;
+  const base = md.envs.length ? md.model : registry;
+  const mt = resolveMaintenant(hass.states);
+  const model = mt.length ? { envs: [...base.envs, ...mt] } : base;
   _mdCache.set(hass.states, { registry, entities: hass.entities, model });
   return model;
 };

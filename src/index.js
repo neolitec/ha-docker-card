@@ -4,6 +4,7 @@ import "./card-picker.js";
 import "./i18n/strings.js";
 import "./core.js";
 import "./helpers.js";
+import "./maintenant.js";
 import "./registry-based-resolution.js";
 import "./shared-styles.js";
 import "./full-card.js";

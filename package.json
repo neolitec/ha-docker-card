@@ -1,7 +1,7 @@
 {
   "name": "ha-docker-card",
-  "version": "3.9.11",
-  "description": "Lovelace cards for Home Assistant to monitor and control Docker hosts (Dockhand, Monitor Docker, Portainer).",
+  "version": "3.10.0",
+  "description": "Lovelace cards for Home Assistant to monitor and control Docker hosts (Dockhand, Monitor Docker, Portainer, Maintenant).",
   "private": true,
   "type": "module",
   "scripts": {

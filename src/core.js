@@ -7,6 +7,7 @@
  * Dockhand and Portainer entities are resolved through the entity and device registries (platform, translation_key,
  * device model and hierarchy), so they work whatever the Home Assistant language or entity ids.
  * Monitor Docker entities are not registered: they are found by their entity id pattern.
+ * Maintenant (https://github.com/kolapsis/maintenant) is read from RESTful sensors holding its API's JSON.
  */
 
 export const VERSION = "__VERSION__";
@@ -16,6 +17,7 @@ export const SOURCES = {
   dockhand: { name: "Dockhand", site: DOCKHAND_SITE },
   monitor_docker: { name: "Monitor Docker", site: "https://github.com/ualex73/monitor_docker" },
   portainer: { name: "Portainer", site: "https://www.portainer.io" },
+  maintenant: { name: "Maintenant", site: "https://github.com/kolapsis/maintenant" },
 };
 
 export const ICONS = {

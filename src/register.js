@@ -23,12 +23,12 @@ for (const card of [
   {
     type: "docker-card",
     name: "Docker Card",
-    description: "Monitor and control Docker hosts (Dockhand, Monitor Docker, Portainer): CPU, memory, containers, stacks and updates.",
+    description: "Monitor and control Docker hosts (Dockhand, Monitor Docker, Portainer, Maintenant): CPU, memory, containers, stacks and updates.",
   },
   {
     type: "docker-mini-card",
     name: "Docker Mini Card",
-    description: "Compact Docker host overview (Dockhand, Monitor Docker, Portainer): CPU, memory, containers and updates.",
+    description: "Compact Docker host overview (Dockhand, Monitor Docker, Portainer, Maintenant): CPU, memory, containers and updates.",
   },
 ]) {
   if (!window.customCards.some((c) => c.type === card.type))

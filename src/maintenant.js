@@ -1,0 +1,158 @@
+// ---------------------------------------------------------------------------
+// Maintenant
+// ---------------------------------------------------------------------------
+// Maintenant (https://github.com/kolapsis/maintenant) has no Home Assistant integration: its REST API is read
+// through RESTful sensors that keep the API's JSON in their attributes, e.g.
+//
+//   rest:
+//     - resource: http://<host>:8080/api/v1/containers
+//       sensor:
+//         - name: Docker containers
+//           value_template: "{{ value_json.total }}"
+//           json_attributes: [total, groups]
+//     - resource: http://<host>:8080/api/v1/updates      # optional: image updates
+//       sensor:
+//         - name: Docker image updates
+//           value_template: "{{ value_json.updates | count }}"
+//           json_attributes: [updates]
+//
+// A sensor whose `groups` attribute holds Maintenant's containers is one environment: each group a stack, each
+// container a container. Those have no entity of their own: the cards read them through virtual entity ids
+// ("maintenant:<sensor>|<kind>|<key>"), turned into state objects by maintenantState. Maintenant only observes
+// (read-only): no start, stop, restart nor update install.
+export const MT_PREFIX = "maintenant:";
+
+// Maintenant's containers list (GET /api/v1/containers), recognised by fields only Maintenant gives.
+export const isMtContainers = (s) =>
+  Array.isArray(s?.attributes?.groups) &&
+  s.attributes.groups.some((g) => Array.isArray(g?.containers) && g.containers.some((c) => c && "runtime_type" in c && "orchestration_group" in c));
+
+// Maintenant's image updates (GET /api/v1/updates).
+export const isMtUpdates = (s) =>
+  Array.isArray(s?.attributes?.updates) && s.attributes.updates.every((u) => u && "container_id" in u && "latest_tag" in u);
+
+// Index of a containers sensor's state, built once per state object: containers by id and by Docker id, groups by name.
+export const _mtIndexes = new WeakMap();
+export const mtIndex = (s) => {
+  let idx = _mtIndexes.get(s);
+  if (idx) return idx;
+  idx = { byId: new Map(), byExt: new Map(), groups: new Map() };
+  for (const g of s.attributes.groups || []) {
+    const list = (g?.containers || []).filter((c) => c && !c.archived && !c.is_ignored);
+    if (!list.length) continue;
+    idx.groups.set(String(g.name), list);
+    for (const c of list) {
+      idx.byId.set(String(c.id), c);
+      if (c.external_id) idx.byExt.set(String(c.external_id), c);
+    }
+  }
+  _mtIndexes.set(s, idx);
+  return idx;
+};
+
+// Updates sensor's pending updates by container Docker id (once per state object).
+export const _mtUpdates = new WeakMap();
+export const mtUpdates = (s) => {
+  let m = _mtUpdates.get(s);
+  if (!m) {
+    m = new Map((s.attributes.updates || []).filter((u) => u.status !== "dismissed").map((u) => [String(u.container_id), u]));
+    _mtUpdates.set(s, m);
+  }
+  return m;
+};
+
+export const mtId = (sensor, kind, key = "") => `${MT_PREFIX}${sensor}|${kind}|${key}`;
+export const mtParse = (id) => {
+  const [sensor, kind, ...rest] = id.slice(MT_PREFIX.length).split("|");
+  return { sensor, kind, key: rest.join("|") };
+};
+
+// The real entity behind a virtual id (its more-info dialog), else the id itself.
+export const mtSource = (id) => (typeof id === "string" && id.startsWith(MT_PREFIX) ? mtParse(id).sensor : id);
+
+const mtStackState = (list) => {
+  const running = list.filter((c) => c.state === "running").length;
+  return running === list.length ? "running" : running ? "partial" : "stopped";
+};
+
+// State object of a virtual id, from its sensor's current state (undefined when the sensor or the item is gone).
+export const maintenantState = (states, id) => {
+  const { sensor, kind, key } = mtParse(id);
+  const s = states[sensor];
+  if (!s) return undefined;
+  const make = (state, attributes = {}) => ({ entity_id: id, state: String(state), attributes, last_changed: s.last_changed, last_updated: s.last_updated });
+  if (s.state === "unavailable" || s.state === "unknown") return kind === "online" ? make(s.state) : undefined;
+  if (kind === "update") {
+    const u = mtUpdates(s).get(key);
+    return make(u ? "on" : "off", u ? { installed_version: u.current_tag, latest_version: u.latest_tag, update_type: u.update_type } : {});
+  }
+  const idx = mtIndex(s);
+  const all = [...idx.byId.values()];
+  switch (kind) {
+    case "online":
+      return make("on");
+    case "total":
+      return make(all.length);
+    case "running":
+      return make(all.filter((c) => c.state === "running").length);
+    case "stack": {
+      const list = idx.groups.get(key);
+      return list ? make(mtStackState(list), { container_count: list.length }) : undefined;
+    }
+    case "stack_count": {
+      const list = idx.groups.get(key);
+      return list ? make(list.length) : undefined;
+    }
+    case "ct": {
+      const c = idx.byId.get(key);
+      return c ? make(c.state, { name: c.name, image: c.image }) : undefined;
+    }
+    case "health": {
+      const c = idx.byId.get(key);
+      return c?.health_status ? make(c.health_status) : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+
+// Every Maintenant environment of the states: one per containers sensor, with the updates sensor whose containers
+// it shares (when there is one).
+export const resolveMaintenant = (states) => {
+  const ids = Object.keys(states).filter((id) => id.startsWith("sensor."));
+  const sensors = ids.filter((id) => isMtContainers(states[id]));
+  if (!sensors.length) return [];
+  const updSensors = ids.filter((id) => isMtUpdates(states[id]));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  return sensors
+    .map((id) => {
+      const s = states[id];
+      const idx = mtIndex(s);
+      const upd = updSensors.find((u) => [...mtUpdates(states[u]).keys()].some((k) => idx.byExt.has(k))) ?? (updSensors.length === 1 ? updSensors[0] : null);
+      const containers = [...idx.byId.values()]
+        .map((c) => ({
+          id: `${id}#${c.id}`,
+          name: c.name,
+          entities: {
+            state: mtId(id, "ct", c.id),
+            health: mtId(id, "health", c.id),
+            ...(upd && c.external_id ? { _update: mtId(upd, "update", c.external_id) } : {}),
+          },
+        }))
+        .sort(byName);
+      const stacks = [...idx.groups.keys()]
+        .map((g) => ({ id: `${id}#stack:${g}`, name: g, type: "Stack", entities: { status: mtId(id, "stack", g), containers_in_stack: mtId(id, "stack_count", g) } }))
+        .sort(byName);
+      return {
+        id: `maintenant.${id.slice("sensor.".length)}`,
+        name: s.attributes.friendly_name || id,
+        source: "maintenant",
+        entities: { online: mtId(id, "online"), containers: mtId(id, "total"), _running: mtId(id, "running") },
+        stacks,
+        containers,
+        // Changes whenever the sensors do: the card renders again (their virtual states are not in hass.states).
+        key: `${id}@${s.last_updated ?? s.state}|${upd ? `${upd}@${states[upd].last_updated ?? states[upd].state}` : ""}`,
+      };
+    })
+    .sort(byName);
+};
