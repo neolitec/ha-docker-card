@@ -61,7 +61,7 @@ Entities are **discovered automatically**, you don't have to pick them one by on
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/logo.png" alt="" width="16"> [Dockhand](https://github.com/raetha/ha-dockhand) (Marketplace) | Everything: CPU, memory and containers gauges, Docker version, stacks with Git badge, sync errors and updates, images, volumes, networks, containers, start / stop and restart |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/monitor_docker.png" alt="" width="16"> [Monitor Docker](https://github.com/ualex73/monitor_docker) (Marketplace, YAML) | CPU, memory and containers gauges, Docker version, OS and architecture, images, containers with start / stop and restart; no stacks, volumes, networks nor image updates. Details in [Monitor Docker](#monitor-docker) |
 | <img src="https://raw.githubusercontent.com/juju35/ha-docker-card/main/images/portainer.svg" alt="" height="16"> [Portainer](https://www.home-assistant.io/integrations/portainer/) (built in, 2025.10 and later) | Status, Docker version, OS and architecture, CPU, memory and containers gauges, images and updates, stacks and containers with start / stop and restart. Details in [Portainer](#portainer) |
-| [Maintenant](https://github.com/kolapsis/maintenant) (built-in [RESTful](https://www.home-assistant.io/integrations/rest/) sensors, YAML) | Status, CPU (with its cores), memory and containers gauges, stacks (Maintenant's groups), containers with state, health, image, CPU and memory, image updates; read-only: no start / stop, restart nor install. Details in [Maintenant](#maintenant) |
+| [Maintenant](https://github.com/kolapsis/maintenant) (built-in [RESTful](https://www.home-assistant.io/integrations/rest/) sensors, YAML) | Status, CPU (with its cores), memory and containers gauges with their 24 h curves, stacks (Maintenant's groups) with their count and updates, containers with state and since when, health, image, CPU and memory, image updates; read-only: no start / stop, restart nor install. Details in [Maintenant](#maintenant) |
 
 Several environments, instances and endpoints are supported, and the sources can be mixed: each one shows in the editor's environment list.
 
@@ -282,6 +282,13 @@ rest:
         state_class: measurement
         value_template: "{{ value_json.total_cpu_percent | round(2) }}"
         json_attributes: [cpu_count, total_mem_percent, total_mem_used, total_mem_limit]
+      # Optional: memory as its own sensor, for the memory gauge's 24 h curve.
+      - name: Docker host memory
+        unique_id: docker_host_maintenant_memory
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.total_mem_percent | round(1) }}"
+        json_attributes: [total_mem_used, total_mem_limit]
   # Each container's CPU and memory (Maintenant's top consumers: a 1-hour average, the 20 highest).
   - resource: "http://maintenant.local:8080/api/v1/resources/top?metric=cpu&period=1h&limit=20"
     scan_interval: 300

@@ -49,6 +49,12 @@ export const isMtResources = (s) => {
   return !!a && "cpu_count" in a && "total_mem_limit" in a && "total_mem_percent" in a;
 };
 
+// Host memory alone (same API, its state the memory usage in %): its own entity, so that its 24 h curve is drawn.
+export const isMtMemory = (s) => {
+  const a = s?.attributes;
+  return !!a && "total_mem_used" in a && "total_mem_limit" in a && !("cpu_count" in a);
+};
+
 // Maintenant's top consumers of a metric (GET /api/v1/resources/top): a 1-hour average per container, the 20 highest.
 export const isMtTop = (s) =>
   (s?.attributes?.metric === "cpu" || s?.attributes?.metric === "memory") &&
@@ -129,6 +135,10 @@ export const maintenantState = (states, id) => {
     if (!c) return undefined;
     return s.attributes.metric === "cpu" ? make(c.percent, { unit_of_measurement: "%" }) : make(c.value, { unit_of_measurement: "B" });
   }
+  if (kind === "bytes") {
+    const v = Number(s.attributes[key === "total" ? "total_mem_limit" : "total_mem_used"]);
+    return Number.isFinite(v) ? make(v, { unit_of_measurement: "B" }) : undefined;
+  }
   if (kind === "update") {
     const u = mtUpdates(s).get(key);
     return make(u ? "on" : "off", u ? { installed_version: u.current_tag, latest_version: u.latest_tag, update_type: u.update_type } : {});
@@ -146,13 +156,25 @@ export const maintenantState = (states, id) => {
       const list = idx.groups.get(key);
       return list ? make(mtStackState(list), { container_count: list.length }) : undefined;
     }
+    case "stacks":
+      return make(idx.groups.size);
+    case "stack_update": {
+      // A stack has an update when one of its containers has: key "<updates sensor>|<group>".
+      const [upd, ...g] = key.split("|");
+      const list = idx.groups.get(g.join("|"));
+      const u = states[upd];
+      if (!list || !u || !isMtUpdates(u)) return undefined;
+      const pending = mtUpdates(u);
+      return make(list.some((c) => pending.has(String(c.external_id))) ? "on" : "off");
+    }
     case "stack_count": {
       const list = idx.groups.get(key);
       return list ? make(list.length) : undefined;
     }
     case "ct": {
       const c = idx.byId.get(key);
-      return c ? make(c.state, { name: c.name, image: c.image }) : undefined;
+      // since: when the container entered its state, shown "for" how long by the cards.
+      return c ? make(c.state, { name: c.name, image: c.image, since: c.last_state_change_at }) : undefined;
     }
     case "health": {
       const c = idx.byId.get(key);
@@ -172,20 +194,22 @@ export const resolveMaintenant = (states) => {
   const updSensors = ids.filter((id) => isMtUpdates(states[id]));
   const resSensors = ids.filter((id) => isMtResources(states[id]));
   const topSensors = ids.filter((id) => isMtTop(states[id]));
+  const memSensors = ids.filter((id) => isMtMemory(states[id]));
   // Resources carry no container: the only one, else the one whose entity id shares most with the containers sensor's.
   const common = (a, b) => {
     let i = 0;
     while (i < a.length && a[i] === b[i]) i++;
     return i;
   };
-  const resOf = (id) => (resSensors.length < 2 ? resSensors[0] : [...resSensors].sort((a, b) => common(b, id) - common(a, id))[0]);
+  const closest = (list, id) => (list.length < 2 ? list[0] : [...list].sort((a, b) => common(b, id) - common(a, id))[0]);
   const byName = (a, b) => a.name.localeCompare(b.name);
   return sensors
     .map((id) => {
       const s = states[id];
       const idx = mtIndex(s);
       const upd = updSensors.find((u) => [...mtUpdates(states[u]).keys()].some((k) => idx.byExt.has(k))) ?? (updSensors.length === 1 ? updSensors[0] : null);
-      const res = resOf(id);
+      const res = closest(resSensors, id);
+      const mem = closest(memSensors, id);
       const top = (metric) => topSensors.find((t) => states[t].attributes.metric === metric && [...mtTop(states[t]).keys()].some((k) => idx.byId.has(k)));
       const [cpuTop, memTop] = [top("cpu"), top("memory")];
       const containers = [...idx.byId.values()]
@@ -202,7 +226,16 @@ export const resolveMaintenant = (states) => {
         }))
         .sort(byName);
       const stacks = [...idx.groups.keys()]
-        .map((g) => ({ id: `${id}#stack:${g}`, name: g, type: "Stack", entities: { status: mtId(id, "stack", g), containers_in_stack: mtId(id, "stack_count", g) } }))
+        .map((g) => ({
+          id: `${id}#stack:${g}`,
+          name: g,
+          type: "Stack",
+          entities: {
+            status: mtId(id, "stack", g),
+            containers_in_stack: mtId(id, "stack_count", g),
+            ...(upd ? { stack_updates_available: mtId(id, "stack_update", `${upd}|${g}`) } : {}),
+          },
+        }))
         .sort(byName);
       return {
         id: `maintenant.${id.slice("sensor.".length)}`,
@@ -212,13 +245,16 @@ export const resolveMaintenant = (states) => {
           online: mtId(id, "online"),
           containers: mtId(id, "total"),
           _running: mtId(id, "running"),
+          stacks: mtId(id, "stacks"),
           // The resources sensor itself for the CPU (its history is drawn, its cpu_count gives the cores).
           ...(res ? { cpu_usage: res, memory_usage: mtId(res, "mem") } : {}),
+          // A memory sensor of its own, when there is one: the memory gauge's entity, with its 24 h curve.
+          ...(mem ? { memory_usage: mem, memory_used: mtId(mem, "bytes", "used"), memory_total: mtId(mem, "bytes", "total") } : {}),
         },
         stacks,
         containers,
         // Changes whenever the sensors do: the card renders again (their virtual states are not in hass.states).
-        key: [id, upd, res, cpuTop, memTop].map((x) => (x ? `${x}@${states[x].last_updated ?? states[x].state}` : "")).join("|"),
+        key: [id, upd, res, mem, cpuTop, memTop].map((x) => (x ? `${x}@${states[x].last_updated ?? states[x].state}` : "")).join("|"),
       };
     })
     .sort(byName);

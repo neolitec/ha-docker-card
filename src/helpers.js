@@ -120,6 +120,29 @@ export const bytesOf = (s) => {
   return v === null || !k ? null : v * k;
 };
 
+// "3 days ago" in the card's language (Intl: no translation to keep), from an ISO date: the largest unit that fits.
+export const _relFormats = new Map();
+export const relTime = (iso, locale, now = Date.now()) => {
+  const t = Date.parse(iso || "");
+  if (!Number.isFinite(t)) return null;
+  const sec = Math.round((t - now) / 1000);
+  const units = [
+    ["year", 31536000],
+    ["month", 2592000],
+    ["week", 604800],
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+  ];
+  const [unit, size] = units.find(([, n]) => Math.abs(sec) >= n) ?? ["second", 1];
+  let f = _relFormats.get(locale);
+  if (!f) {
+    f = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    _relFormats.set(locale, f);
+  }
+  return f.format(Math.round(sec / size), unit);
+};
+
 export const level = (v, warn, crit) => (v === null ? "" : v >= crit ? "crit" : v >= warn ? "warn" : "ok");
 
 // Default orange (warning) and red (critical) levels of the CPU and memory usage, in %.

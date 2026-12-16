@@ -5,7 +5,7 @@ import { load } from "./load.mjs";
 // Values built in the card's context: compared as JSON (another realm's arrays are not deepEqual).
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
 
-const { DockerCard, resolve, MT_PREFIX, mtSource } = load("docker-card.js", ["DockerCard", "resolve", "MT_PREFIX", "mtSource"]);
+const { DockerCard, resolve, MT_PREFIX, mtSource, relTime } = load("docker-card.js", ["DockerCard", "resolve", "MT_PREFIX", "mtSource", "relTime"]);
 
 // A container as Maintenant's GET /api/v1/containers lists it (fields the card does not read left out).
 const ct = (id, name, state, group, extra = {}) => ({
@@ -19,6 +19,7 @@ const ct = (id, name, state, group, extra = {}) => ({
   runtime_type: "docker",
   archived: false,
   is_ignored: false,
+  last_state_change_at: "2026-01-01T00:00:00Z",
   ...extra,
 });
 const containersSensor = (state = "4", last_updated = "t1") => ({
@@ -185,4 +186,54 @@ test("without resources sensors the gauges stay empty, as before", () => {
   const env = resolve(h).envs[0];
   assert.equal(env.entities.cpu_usage, undefined);
   assert.equal(card(h)._host(env).cpu, null);
+});
+
+test("stacks count tile and a stack's update badge", () => {
+  const h = hass();
+  const el = card(h, { expand_stacks: true });
+  const env = resolve(h).envs[0];
+  assert.equal(el._s(env.entities.stacks).state, "2");
+  const stacks = Object.fromEntries(env.stacks.map((s) => [s.name, s.entities]));
+  // postgres (db) has an update, nothing in web.
+  assert.equal(el._s(stacks.db.stack_updates_available).state, "on");
+  assert.equal(el._s(stacks.web.stack_updates_available).state, "off");
+  assert.equal(el._stackProblem(env.stacks.find((s) => s.name === "db")), true);
+  assert.match(el._render(), /badge-update/);
+});
+
+test("a memory sensor of its own is the memory gauge, with its history", () => {
+  const mem = {
+    "sensor.docker_memory": {
+      entity_id: "sensor.docker_memory",
+      state: "30",
+      last_updated: "m1",
+      attributes: { unit_of_measurement: "%", total_mem_used: 3 * 1073741824, total_mem_limit: 10 * 1073741824 },
+    },
+  };
+  const calls = [];
+  const callWS = (msg) => {
+    calls.push(msg);
+    return Promise.resolve({});
+  };
+  const h = { ...hass(states({ ...resources(), ...mem })), callWS };
+  const el = card(h);
+  const env = resolve(h).envs[0];
+  assert.equal(env.entities.memory_usage, "sensor.docker_memory");
+  const host = el._host(env);
+  assert.equal(host.mem, 30);
+  assert.equal(host.used, 3 * 1073741824);
+  assert.equal(host.total, 10 * 1073741824);
+  el._usageHist(env);
+  same(calls[0].statistic_ids, ["sensor.docker_cpu", "sensor.docker_memory"]);
+});
+
+test("a container's state shows since when, in the card's language", () => {
+  const now = Date.parse("2026-01-04T00:00:00Z");
+  assert.equal(relTime("2026-01-01T00:00:00Z", "en", now), "3 days ago");
+  assert.equal(relTime("2026-01-01T00:00:00Z", "fr", now), "il y a 3 jours");
+  assert.equal(relTime("2026-01-03T22:00:00Z", "en", now), "2 hours ago");
+  assert.equal(relTime("not a date", "en", now), null);
+  const h = hass();
+  const html = card(h, { show_containers: true, expand_containers: true })._render();
+  assert.match(html, /Stopped · [^<]*ago/);
 });

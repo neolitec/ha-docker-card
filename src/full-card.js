@@ -2,7 +2,7 @@
 // Full card
 // ---------------------------------------------------------------------------
 import { ICONS } from "./core.js";
-import { bytesOf, countText, esc, fmtBytes, fmtBytesPair, fmtPct, num, stateClass, svgIcon } from "./helpers.js";
+import { bytesOf, countText, esc, fmtBytes, fmtBytesPair, fmtPct, num, relTime, stateClass, svgIcon } from "./helpers.js";
 import { MT_PREFIX } from "./maintenant.js";
 import { findEnv, listEnvs } from "./registry-based-resolution.js";
 import { BASE_STYLE, DIALOG_STYLE, DockerBase, HIST_REFRESH, HIST_WAIT, HIST_WINDOW, MOTION_STYLE, rangeText, spark } from "./shared-styles.js";
@@ -413,7 +413,10 @@ export class DockerCard extends DockerBase {
       const problem = this._containerProblem(ct);
       // Dockhand and Monitor Docker "allinone": attributes of the state sensor; Monitor Docker: own sensors.
       const known = (s) => (s && s.state !== "unknown" && s.state !== "unavailable" ? s.state : null);
-      const status = state?.attributes?.status || known(this._s(e._status)) || (state ? this._stateLabel(state.state) : "");
+      // A state with its date (Maintenant): "Running · 3 days ago".
+      const since = state?.attributes?.since ? relTime(state.attributes.since, this._loc()) : null;
+      const status =
+        state?.attributes?.status || known(this._s(e._status)) || (state ? [this._stateLabel(state.state), since].filter(Boolean).join(" · ") : "");
       const image = state?.attributes?.image || known(this._s(e._image));
       const name = state?.attributes?.name || ct.name;
       // Sorted by CPU or memory: that value leads the detail line.
